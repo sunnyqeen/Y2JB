@@ -1006,6 +1006,9 @@ function trigger() {
         // MAIN EXECUTION //
         ////////////////////
 
+        await load_localscript('Relapse.js');
+        await load_relapse();
+
         await load_localscript('remotejsloader.js'); 
 
         
