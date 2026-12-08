@@ -1,13 +1,7 @@
 // Loads kexp.bin and elfldr-ps5.elf.
 
 const kexp = (function () {
-    const KEXP_SIZE = 18912;
     const MAX_ELFLDR_SIZE = 0x1000000n;
-    const resolver_calls = [
-        [0x1c, [0xe8, 0xcf, 0x00, 0x00, 0x00]],
-        [0x23, [0xe8, 0x78, 0x01, 0x00, 0x00]],
-    ];
-    const log_calls = [0x126d, 0x12ad, 0x3bc2];
 
     function align_up(n, align) {
         return (n + align - 1) & ~(align - 1);
@@ -53,43 +47,6 @@ const kexp = (function () {
         }
     }
 
-    function write_nop(addr, count) {
-        for (let i = 0; i < count; i++) write8(addr + BigInt(i), 0x90n);
-    }
-
-    async function prepare_shellcode(ctx, entry_addr, size) {
-        if (size !== KEXP_SIZE) {
-            await ctx.report("Kernel: unexpected shellcode size " + size);
-            return false;
-        }
-
-        for (const [offset, expected] of resolver_calls) {
-            for (let i = 0; i < expected.length; i++) {
-                if (Number(read8(entry_addr + BigInt(offset + i))) !== expected[i]) {
-                    await ctx.report("Kernel: resolver signature at 0x" + offset.toString(16) + " does not match");
-                    return false;
-                }
-            }
-        }
-
-        for (const offset of log_calls) {
-            const first = Number(read8(entry_addr + BigInt(offset)));
-            if (first === 0xe8) {
-                write_nop(entry_addr + BigInt(offset), 5);
-            } else if (first !== 0x90) {
-                await ctx.report("Kernel: log call at 0x" + offset.toString(16) + " does not match");
-                return false;
-            }
-            for (let i = 0; i < 5; i++) {
-                if (Number(read8(entry_addr + BigInt(offset + i))) !== 0x90) {
-                    await ctx.report("Kernel: log call patch at 0x" + offset.toString(16) + " did not stick");
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
     function is_user_address(addr) {
         return addr > 0n && addr < 0x0000800000000000n;
     }
@@ -129,7 +86,7 @@ const kexp = (function () {
         const kexp_path = find_payload_file("kexp.bin");
         if (!kexp_path) { await ctx.report("Kernel: kexp.bin does not exist"); return false; }
         const kexp_data = read_file(kexp_path);
-        if (!kexp_data || kexp_data.length !== KEXP_SIZE) {
+        if (!kexp_data) {
             await ctx.report("Kernel: kexp.bin has an invalid size");
             return false;
         }
@@ -165,8 +122,6 @@ const kexp = (function () {
         } else {
             write_buffer(entry_addr, kexp_data);
         }
-
-        if (!await prepare_shellcode(ctx, entry_addr, kexp_data.length)) return false;
 
         const args = ctx.native_malloc(0x40);
         for (let i = 0n; i < 0x40n; i += 8n) write64(args + i, 0n);
